@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Morning Absensi — Kamera</title>
+<style>
+  :root{
+    --d1:#4C63F6; --sun:#FFC53D; --sun-deep:#B98200; --ev:#F5399B; --ev-deep:#C22079;
+    --d2:#0EAE6B; --d2-deep:#0A8354; --ink:#221C3B; --ink-dim:#6F6789; --line:#EAE1FA;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  body{
+    font-family:-apple-system,'Segoe UI',sans-serif; background:#FAF7FF; color:var(--ink);
+    min-height:100vh; display:flex; align-items:center; justify-content:center; padding:20px;
+  }
+  .box{width:100%; max-width:420px; text-align:center;}
+  h1{font-size:20px; margin-bottom:6px;}
+  p.hint{font-size:13px; color:var(--ink-dim); margin-bottom:16px; line-height:1.6;}
+  .frame{
+    position:relative; width:100%; aspect-ratio:3/4; border-radius:20px; overflow:hidden;
+    background:#111; border:3px solid var(--line); margin-bottom:16px;
+  }
+  .frame video, .frame img{width:100%; height:100%; object-fit:cover; display:block;}
+  canvas{display:none;}
+  .btn{
+    font-size:14px; font-weight:700; padding:13px 22px; border-radius:999px; border:none;
+    cursor:pointer; margin:6px 4px; font-family:inherit;
+  }
+  .btn-primary{background:var(--d1); color:#fff;}
+  .btn-ghost{background:#fff; border:2px solid var(--line); color:var(--ink);}
+  .status{font-size:12.5px; color:var(--ink-dim); margin-top:10px; min-height:16px;}
+  .result{padding:16px; border-radius:14px; margin-top:14px; font-size:14px; text-align:left;}
+  .result-pass{background:#E3FBF1; border:2px solid var(--d2); color:var(--d2-deep);}
+  .result-fail{background:#FFE6F3; border:2px solid var(--ev); color:var(--ev-deep);}
+  .result strong{display:block; margin-bottom:4px; font-size:15px;}
+</style>
+</head>
+<body>
+  <div class="box">
+    <h1 id="page-title">📸 Morning Absensi</h1>
+    <p class="hint">Posisikan wajah di dalam frame lalu ambil foto. Foto otomatis diberi watermark tanggal &amp; jam sebelum dikirim.</p>
+
+    <div class="frame">
+      <video id="video" autoplay playsinline muted></video>
+      <img id="preview" style="display:none;">
+      <canvas id="canvas"></canvas>
+    </div>
+
+    <div id="controls">
+      <button class="btn btn-primary" onclick="capturePhoto()">📸 Ambil Foto</button>
+    </div>
+    <div class="status" id="status"></div>
+    <div id="result-area"></div>
+  </div>
+
+<script>
+  /* GANTI dengan URL Web App Apps Script kamu (yang diakhiri /exec) */
+  const APPS_SCRIPT_URL = 'https://script.google.com/a/macros/finansia.com/s/AKfycbzYl9dNCF3LBp9CUqVeJy8C76NUK-N1KDxxpCmm62j9gewhc0CzCzSg11zzePZLd-yQFw/exec';
+
+  const params = new URLSearchParams(window.location.search);
+  const sessionToken = params.get('token');
+  const activityId = params.get('activity');
+  const activityTitle = params.get('title') || 'Morning Absensi';
+
+  document.getElementById('page-title').textContent = '📸 ' + decodeURIComponent(activityTitle);
+
+  let currentStream = null;
+  const video = document.getElementById('video');
+  const preview = document.getElementById('preview');
+  const canvas = document.getElementById('canvas');
+  const controls = document.getElementById('controls');
+  const statusEl = document.getElementById('status');
+  const resultArea = document.getElementById('result-area');
+
+  if(!sessionToken || !activityId){
+    statusEl.textContent = 'Link tidak valid. Buka halaman ini dari card Morning Absensi di roadmap.';
+    controls.innerHTML = '';
+  } else {
+    startCamera();
+  }
+
+  function startCamera(){
+    if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+      statusEl.textContent = 'Kamera tidak didukung di browser ini.';
+      return;
+    }
+    navigator.mediaDevices.getUserMedia({
+      video:{ facingMode:'user', width:{ideal:1280}, height:{ideal:1280} },
+      audio:false
+    }).then(stream=>{
+      currentStream = stream;
+      video.srcObject = stream;
+    }).catch(()=>{
+      statusEl.textContent = 'Tidak bisa mengakses kamera. Pastikan izin kamera sudah diizinkan di browser.';
+    });
+  }
+
+  function stopCamera(){
+    if(currentStream){ currentStream.getTracks().forEach(t=>t.stop()); currentStream = null; }
+  }
+
+  function capturePhoto(){
+    if(!video.videoWidth) return;
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+    const now = new Date();
+    const label = now.toLocaleDateString('id-ID',{day:'2-digit',month:'2-digit',year:'numeric'}) +
+      '  ' + now.toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+    const barH = Math.max(34, canvas.height*0.06);
+    ctx.fillStyle = 'rgba(0,0,0,0.55)';
+    ctx.fillRect(0, canvas.height-barH, canvas.width, barH);
+    ctx.fillStyle = '#fff';
+    ctx.font = `${Math.max(14, Math.round(barH*0.42))}px monospace`;
+    ctx.textBaseline = 'middle';
+    ctx.fillText('🕐 ' + label, 12, canvas.height - barH/2);
+
+    preview.src = canvas.toDataURL('image/jpeg', 0.9);
+    preview.style.display = 'block';
+    video.style.display = 'none';
+    stopCamera();
+
+    controls.innerHTML = `
+      <button class="btn btn-ghost" onclick="retake()">↺ Ambil Ulang</button>
+      <button class="btn btn-primary" onclick="submitPhoto()">Kirim Absensi ✓</button>
+    `;
+  }
+
+  function retake(){
+    preview.style.display = 'none';
+    video.style.display = 'block';
+    startCamera();
+    controls.innerHTML = `<button class="btn btn-primary" onclick="capturePhoto()">📸 Ambil Foto</button>`;
+  }
+
+  function submitPhoto(){
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+    controls.innerHTML = `<button class="btn btn-primary" disabled>Mengirim…</button>`;
+    statusEl.textContent = 'Mengunggah foto & mencatat waktu absensi…';
+
+    fetch(APPS_SCRIPT_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ sessionToken, activityId, imageBase64: dataUrl })
+    })
+    .then(r => r.json())
+    .then(res => {
+      statusEl.textContent = '';
+      if(res.ok){
+        resultArea.innerHTML = `
+          <div class="result result-pass">
+            <strong>Absensi Berhasil ✓</strong>
+            Foto & waktu absensi (${res.timestamp}) sudah tersimpan. Silakan kembali ke tab roadmap.
+          </div>`;
+        controls.innerHTML = '';
+      } else {
+        resultArea.innerHTML = `<div class="result result-fail"><strong>Gagal Menyimpan</strong>${res.error || 'Coba lagi.'}</div>`;
+        controls.innerHTML = `<button class="btn btn-primary" onclick="submitPhoto()">Coba Lagi</button>`;
+      }
+    })
+    .catch(()=>{
+      statusEl.textContent = '';
+      resultArea.innerHTML = `<div class="result result-fail"><strong>Gagal Mengirim</strong>Periksa koneksi internet lalu coba lagi.</div>`;
+      controls.innerHTML = `<button class="btn btn-primary" onclick="submitPhoto()">Coba Lagi</button>`;
+    });
+  }
+</script>
+</body>
+</html>
