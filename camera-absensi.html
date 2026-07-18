@@ -56,7 +56,7 @@
 
 <script>
   /* GANTI dengan URL Web App Apps Script kamu (yang diakhiri /exec) */
-  const APPS_SCRIPT_URL = 'https://script.google.com/a/macros/finansia.com/s/AKfycbzYl9dNCF3LBp9CUqVeJy8C76NUK-N1KDxxpCmm62j9gewhc0CzCzSg11zzePZLd-yQFw/exec';
+  const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxpbnqXofhqSwr01wYMNDj7ghUyqs1KDzVkxqdk1g0_7pvLlpdcgxiYoV_SVjuonwZiEA/exec';
 
   const params = new URLSearchParams(window.location.search);
   const sessionToken = params.get('token');
@@ -66,6 +66,7 @@
   document.getElementById('page-title').textContent = '📸 ' + decodeURIComponent(activityTitle);
 
   let currentStream = null;
+  let serverTimeOffsetMs = 0;
   const video = document.getElementById('video');
   const preview = document.getElementById('preview');
   const canvas = document.getElementById('canvas');
@@ -78,6 +79,24 @@
     controls.innerHTML = '';
   } else {
     startCamera();
+    syncServerTime();
+  }
+
+  function syncServerTime(){
+    const requestSentAt = Date.now();
+    fetch(APPS_SCRIPT_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action: 'serverTime' })
+    })
+    .then(r => r.json())
+    .then(res => {
+      if(res.ok && res.serverTime){
+        const roundTripMs = Date.now() - requestSentAt;
+        serverTimeOffsetMs = (res.serverTime + roundTripMs/2) - Date.now();
+      }
+    })
+    .catch(()=>{ /* kalau gagal sync, fallback pakai jam device */ });
   }
 
   function startCamera(){
@@ -107,7 +126,7 @@
     const ctx = canvas.getContext('2d');
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
 
-    const now = new Date();
+    const now = new Date(Date.now() + serverTimeOffsetMs);
     const label = now.toLocaleDateString('id-ID',{day:'2-digit',month:'2-digit',year:'numeric'}) +
       '  ' + now.toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
     const barH = Math.max(34, canvas.height*0.06);
@@ -155,6 +174,9 @@
             <strong>Absensi Berhasil ✓</strong>
             Foto & waktu absensi (${res.timestamp}) sudah tersimpan. Silakan kembali ke tab roadmap.
           </div>`;
+        controls.innerHTML = '';
+      } else if(res.alreadyDone){
+        resultArea.innerHTML = `<div class="result result-pass"><strong>Sudah Tercatat ✓</strong>${res.error}</div>`;
         controls.innerHTML = '';
       } else {
         resultArea.innerHTML = `<div class="result result-fail"><strong>Gagal Menyimpan</strong>${res.error || 'Coba lagi.'}</div>`;
